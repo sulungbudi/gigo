@@ -56,6 +56,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Geist,system-u
 
 <script>
 {
+let wakeLock = null;
 const $ = id => document.getElementById(id);
 const app=$('app'), read=$('read'), bStart=$('bStart'), bStop=$('bStop'), presets=$('presets');
 let state='idle', total=120000, remain=120000, endAt=0, raf=0, ctx=null, alarmTimer=0;
@@ -63,6 +64,32 @@ let state='idle', total=120000, remain=120000, endAt=0, raf=0, ctx=null, alarmTi
 const fmt = ms => { ms=Math.max(0,Math.floor(ms)); const m=Math.floor(ms/60000), s=Math.floor(ms/1000)%60, x=ms%1000;
   return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')+'.'+String(x).padStart(3,'0'); };
 
+async function requestWakeLock() {
+  if (!('wakeLock' in navigator)) return; // Deteksi dukungan browser
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    // Opsional: pantau jika kunci dilepaskan secara paksa oleh sistem (misalnya baterai rendah)
+    wakeLock.addEventListener('release', () => {
+      wakeLock = null;
+    });
+  } catch (err) {
+    console.warn(`Gagal mengaktifkan layar selalu menyala: ${err.name}, ${err.message}`);
+  }
+}
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && (state === 'running' || state === 'ringing')) {
+    await requestWakeLock();
+  }
+});
+   
+async function releaseWakeLock() {
+  if (wakeLock) {
+    await wakeLock.release();
+    wakeLock = null;
+  }
+}
+   
 function render(){
   read.textContent = fmt(remain);
   app.className = 'app '+state;
@@ -94,6 +121,7 @@ function startAlarm(){ stopAlarm(); const go=()=>{ if(ctx) beep(ctx.currentTime+
 function stopAlarm(){ clearInterval(alarmTimer); alarmTimer=0; }
 
 function start(){
+  requestWakeLock();
   if (state==='running' || state==='ringing') return;
   audio();
   if (remain <= 0) remain = total;
@@ -103,6 +131,7 @@ function start(){
 function stop(){
   if (state==='running') { cancelAnimationFrame(raf); remain=Math.max(0,endAt-performance.now()); state='paused'; render(); }
   else if (state==='ringing') { stopAlarm(); state='idle'; remain=total; render(); }
+  releaseWakeLock();
 }
 
 function choose(m){
