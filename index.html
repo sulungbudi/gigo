@@ -155,7 +155,7 @@ bStart.addEventListener('click', () => { start(); grab(); });
 bStop.addEventListener('click', () => { stop(); grab(); });
 grab();
 
-const isStart = e => e.code==='Space' || e.key===' ';
+const isStart = e => e.code==='Space' || e.key===' ' || e.key==='AudioVolumeDown';
 const isStop = e => e.key==='Enter' || e.code==='Enter' || e.code==='NumpadEnter';
 document.addEventListener('keydown', e => {
   if (isStart(e)) { e.preventDefault(); if(!e.repeat) start(); }
