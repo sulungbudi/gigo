@@ -155,8 +155,8 @@ bStart.addEventListener('click', () => { start(); grab(); });
 bStop.addEventListener('click', () => { stop(); grab(); });
 grab();
 
-const isStart = e => e.code==='Space' || e.key===' ' || e.key==='AudioVolumeDown';
-const isStop = e => e.key==='Enter' || e.code==='Enter' || e.code==='NumpadEnter' || e.key==='AudioVolumeUp';
+const isStart = e => e.code==='Space' || e.key===' ' || e.code==='AudioVolumeDown';
+const isStop = e => e.key==='Enter' || e.code==='Enter' || e.code==='NumpadEnter' || e.code==='AudioVolumeUp';
 document.addEventListener('keydown', e => {
   if (isStart(e)) { e.preventDefault(); if(!e.repeat) start(); }
   else if (isStop(e)) { e.preventDefault(); if(!e.repeat) stop(); }
