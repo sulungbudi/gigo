@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Remote Button Tester</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px; font: 16px/1.5 system-ui, sans-serif; background: #f4f5f7; color: #1c2330; }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  p { margin: 0 0 12px; }
+  #last { background: #1c2330; color: #fff; border-radius: 12px; padding: 24px 16px; text-align: center; margin: 12px 0; }
+  #last.start { background: #14693a; }
+  #last.stop { background: #a32626; }
+  #verdict { font-size: 1.8rem; font-weight: 700; overflow-wrap: anywhere; }
+  #detail { font-family: monospace; overflow-wrap: anywhere; }
+  button { font: inherit; padding: 10px 16px; margin: 0 8px 12px 0; border: 1px solid #8a93a3; border-radius: 8px; background: #fff; color: inherit; }
+  .scroll { overflow-x: auto; background: #fff; border-radius: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #dde1e7; white-space: nowrap; }
+  td { font-family: monospace; }
+  #info { font-size: .85rem; overflow-wrap: anywhere; margin-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Remote Button Tester</h1>
+  <p>Tap this page once, then press each button on the remote.</p>
+
+  <div id="last" aria-live="polite">
+    <div id="verdict">Waiting for a button</div>
+    <div id="detail">Nothing received yet</div>
+  </div>
+
+  <p id="focus"></p>
+  <button id="copy" type="button">Copy log</button>
+  <button id="clear" type="button">Clear</button>
+
+  <div class="scroll">
+    <table>
+      <thead><tr><th>#</th><th>Time</th><th>Event</th><th>key</th><th>code</th><th>keyCode</th><th>Timer action</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+  </div>
+
+  <p id="info"></p>
+</main>
+
+<script>
+// Same rules as the timer
+const isStart = e => e.code === 'Space' || e.key === ' ' || e.key === 'AudioVolumeDown' || e.code === 'AudioVolumeDown';
+const isStop  = e => e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter' || e.key === 'AudioVolumeUp' || e.code === 'AudioVolumeUp';
+
+const $ = id => document.getElementById(id);
+let rows = [], count = 0;
+
+function record(type, key, code, keyCode, action) {
+  const time = new Date().toTimeString().slice(0, 8) + '.' + String(Date.now() % 1000).padStart(3, '0');
+  const values = [++count, time, type, key, code, keyCode, action];
+  rows.push(values.join('\t'));
+  const tr = document.createElement('tr');
+  for (const v of values) {
+    const td = document.createElement('td');
+    td.textContent = v;
+    tr.appendChild(td);
+  }
+  $('log').prepend(tr);
+  if ($('log').children.length > 200) $('log').lastChild.remove();
+}
+
+function show(action, title, detail) {
+  $('last').className = action.toLowerCase();
+  $('verdict').textContent = title;
+  $('detail').textContent = detail;
+}
+
+function onKey(e) {
+  const action = isStart(e) ? 'START' : isStop(e) ? 'STOP' : 'none';
+  const key = e.key === ' ' ? '(space)' : (e.key || '(empty)');
+  const code = e.code || '(empty)';
+  record(e.type + (e.repeat ? ' (repeat)' : ''), key, code, e.keyCode, action);
+  if (e.type === 'keydown') {
+    show(action, action === 'none' ? 'Received: ' + key : action,
+         `key=${key}  code=${code}  keyCode=${e.keyCode}`);
+  }
+  // Stop the page scrolling or pressing an on-screen button
+  if (action !== 'none' || /^(Page|Arrow)/.test(e.key)) e.preventDefault();
+}
+window.addEventListener('keydown', onKey, true);
+window.addEventListener('keyup', onKey, true);
+
+// Fully Kiosk Browser: volume buttons come through its own interface
+function fullyVolume(name) {
+  const action = name === 'volumeDown' ? 'START' : 'STOP';
+  record('Fully Kiosk', name, '-', '-', action);
+  show(action, action, 'Fully Kiosk event: ' + name);
+}
+window.fullyVolume = fullyVolume;
+const hasFully = typeof window.fully !== 'undefined';
+if (hasFully) {
+  fully.bind('volumeDown', "fullyVolume('volumeDown');");
+  fully.bind('volumeUp', "fullyVolume('volumeUp');");
+}
+
+function updateFocus() {
+  $('focus').textContent = document.hasFocus()
+    ? 'Ready: this page is listening.'
+    : 'Not listening: tap this page first.';
+}
+window.addEventListener('focus', updateFocus);
+window.addEventListener('blur', updateFocus);
+document.addEventListener('pointerup', () => setTimeout(updateFocus, 50));
+updateFocus();
+
+$('clear').onclick = e => {
+  rows = []; count = 0;
+  $('log').textContent = '';
+  show('', 'Waiting for a button', 'Nothing received yet');
+  e.currentTarget.blur();
+};
+
+$('copy').onclick = () => {
+  const btn = $('copy');
+  const area = document.createElement('textarea');
+  area.value = $('info').textContent + '\n#\ttime\tevent\tkey\tcode\tkeyCode\taction\n' + (rows.join('\n') || '(nothing received)');
+  area.readOnly = true;
+  document.body.appendChild(area);
+  area.select();
+  const ok = document.execCommand('copy');
+  area.remove();
+  btn.textContent = ok ? 'Copied' : 'Copy failed';
+  setTimeout(() => btn.textContent = 'Copy log', 1500);
+  btn.blur();
+};
+
+$('info').textContent = 'Browser: ' + navigator.userAgent + ' | Fully Kiosk interface: ' + (hasFully ? 'found' : 'not found');
+</script>
+</body>
+</html>
