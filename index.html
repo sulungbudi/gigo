@@ -128,11 +128,36 @@ function start(){
   endAt = performance.now() + remain; state='running'; render();
   cancelAnimationFrame(raf); tick();
 }
+<!--
 function stop(){
   if (state==='running') { cancelAnimationFrame(raf); remain=Math.max(0,endAt-performance.now()); state='paused'; render(); }
   else if (state==='ringing') { stopAlarm(); state='idle'; remain=total; render(); }
   releaseWakeLock();
 }
+-->
+function stop(){
+  if (state==='running') {
+    // First STOP: freeze the time and sound the alarm
+    cancelAnimationFrame(raf);
+    remain = Math.max(0, endAt - performance.now());
+    state = 'ringing';
+    render();
+    startAlarm();
+  }
+  else if (state==='ringing') {
+    // Second STOP: silence the alarm
+    stopAlarm();
+    if (remain > 0) {
+      state = 'paused';      // stopped early: keep the remaining time
+    } else {
+      state = 'idle';        // countdown finished: back to the full time
+      remain = total;
+    }
+    render();
+    releaseWakeLock();
+  }
+}
+
 
 function choose(m){
   if (state==='running' || state==='ringing') return;
