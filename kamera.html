@@ -16,7 +16,22 @@
 .presets button.rst{border-style:dashed}.presets button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:disabled,select:disabled{opacity:.4;cursor:default}
 .read{font-family:"Geist Mono",ui-monospace,monospace;font-weight:500;font-size:min(17vw,23vh);line-height:1;letter-spacing:-.05em;font-variant-numeric:tabular-nums;white-space:nowrap}
 .ringing .read{color:var(--st);animation:blink 1s steps(2) infinite}@keyframes blink{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.ringing .read{animation:none}}
-.bottom{display:grid;grid-template-columns:1fr 1fr}.big{border:0;margin:0;font:700 clamp(28px,7vh,64px) Geist,sans-serif;color:#fff;cursor:pointer;touch-action:manipulation}#bStart{background:var(--go)}#bStop{background:var(--st)}.big:disabled{background:var(--off)!important;color:var(--offink);opacity:1}.big:not(:disabled):active{filter:brightness(.88)}
+.bottom{display:grid;grid-template-columns:1fr 1fr}
+.big {
+    border: 0;
+    margin: 0;
+    font: 700 clamp(28px,7vh,64px) Geist,sans-serif;
+    letter-spacing: .02em;
+    color: #fff;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background .15s,color .15s;
+
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 20px;
+}#bStart{background:var(--go)}#bStop{background:var(--st)}.big:disabled{background:var(--off)!important;color:var(--offink);opacity:1}.big:not(:disabled):active{filter:brightness(.88)}
 .media{position:relative;width:min(300px,65vw);height:clamp(90px,19vh,180px);background:#222;border-radius:8px;overflow:hidden}.media video,.media img{width:100%;height:100%;object-fit:contain}.media img{position:absolute;inset:0;background:#222}.media [hidden], [hidden]{display:none!important}#status{font-size:12px;text-align:center}#save{font-size:13px;min-height:30px;padding:4px 12px;text-decoration:none}
 </style>
 </head>
