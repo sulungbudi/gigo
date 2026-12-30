@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timer Hitung Mundur + Kamera</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@500;700&family=Geist+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--ink:light-dark(#111,#eceef0);--line:light-dark(#c4c6ca,#34373c);--go:#16a34a;--st:#dc2626;--off:light-dark(#b9bbbf,#3a3d42);--offink:light-dark(#8a8d92,#6b6f75)}
+*{box-sizing:border-box;min-width:0}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Geist,system-ui,sans-serif;-webkit-tap-highlight-color:transparent;user-select:none}
+.app{min-height:100vh;min-height:100dvh;display:grid;grid-template-rows:minmax(min-content,1fr) minmax(150px,1fr)}
+.top{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:10px 8px}
+.presets,.camera-controls{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:8px}
+.presets button,.camera-controls button,select,#save{font:500 16px Geist,system-ui,sans-serif;min-height:40px;padding:8px 14px;border-radius:999px;border:2px solid var(--line);background:transparent;color:var(--ink);cursor:pointer;touch-action:manipulation}
+.presets button.rst{border-style:dashed}.presets button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}button:disabled,select:disabled{opacity:.4;cursor:default}
+.read{font-family:"Geist Mono",ui-monospace,monospace;font-weight:500;font-size:min(17vw,23vh);line-height:1;letter-spacing:-.05em;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ringing .read{color:var(--st);animation:blink 1s steps(2) infinite}@keyframes blink{50%{opacity:.25}}@media(prefers-reduced-motion:reduce){.ringing .read{animation:none}}
+.bottom{display:grid;grid-template-columns:1fr 1fr}.big{border:0;margin:0;font:700 clamp(28px,7vh,64px) Geist,sans-serif;color:#fff;cursor:pointer;touch-action:manipulation;display:flex;align-items:flex-start;justify-content:center;padding-top:20px}#bStart{background:var(--go)}#bStop{background:var(--st)}.big:disabled{background:var(--off)!important;color:var(--offink);opacity:1}.big:not(:disabled):active{filter:brightness(.88)}
+.media{position:relative;width:min(300px,65vw);height:clamp(90px,19vh,180px);background:#222;border-radius:8px;overflow:hidden}.media video,.media img{width:100%;height:100%;object-fit:contain}.media img{position:absolute;inset:0;background:#222}.media [hidden], [hidden]{display:none!important}#status{font-size:12px;text-align:center}#save{font-size:13px;min-height:30px;padding:4px 12px;text-decoration:none}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+<section class="top">
+<div class="presets" id="presets"><button data-m="2" class="on">2 menit</button><button data-m="3">3 menit</button><button data-m="5">5 menit</button><button id="bReset" class="rst">Reset</button></div>
+<div class="read" id="read">02:00.000</div>
+<div class="camera-controls"><select id="camera" aria-label="Pilih kamera"><option value="">Kamera default</option></select><button id="enable">Aktifkan kamera</button><button id="refresh">Cari kamera</button></div>
+<div class="media"><video id="video" autoplay muted playsinline></video><img id="photo" alt="Foto saat timer berhenti" hidden></div>
+<div id="status" role="status">Pilih dan aktifkan kamera sebelum START.</div><a id="save" hidden>Simpan foto</a>
+</section>
+<section class="bottom"><button class="big" id="bStart" disabled>START</button><button class="big" id="bStop" disabled>STOP</button></section>
+</div>
+<script>
+{
+const $=id=>document.getElementById(id);
+const app=$('app'),read=$('read'),bStart=$('bStart'),bStop=$('bStop'),presets=$('presets'),video=$('video'),photo=$('photo'),camera=$('camera'),enable=$('enable'),status=$('status'),save=$('save');
+let state='idle',total=120000,remain=total,endAt=0,raf=0,ctx=null,alarmTimer=0,wakeLock=null,stream=null,busy=false,ready=false,photoURL=null,shotId=0;
+const active=()=>state==='running'||state==='ringing';
+const fmt=ms=>{ms=Math.max(0,Math.floor(ms));return String(Math.floor(ms/60000)).padStart(2,'0')+':'+String(Math.floor(ms/1000)%60).padStart(2,'0')+'.'+String(ms%1000).padStart(3,'0')};
+async function requestWakeLock(){if(!navigator.wakeLock||wakeLock)return;try{const lock=await navigator.wakeLock.request('screen');if(!active()){await lock.release();return}wakeLock=lock;lock.addEventListener('release',()=>{if(wakeLock===lock)wakeLock=null})}catch(e){console.warn(e)}}
+async function releaseWakeLock(){const lock=wakeLock;wakeLock=null;if(lock)try{await lock.release()}catch(e){console.warn(e)}}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&active())requestWakeLock()});
+function render(){read.textContent=fmt(remain);app.className='app '+state;bStart.disabled=active()||!ready||busy;bStop.disabled=!active();presets.querySelectorAll('button').forEach(b=>b.disabled=active());camera.disabled=enable.disabled=$('refresh').disabled=active()||busy;}
+function clearPhoto(){shotId++;if(photoURL)URL.revokeObjectURL(photoURL);photoURL=null;photo.removeAttribute('src');photo.hidden=true;save.hidden=true;save.removeAttribute('href')}
+function stopCamera(){ready=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null}
+async function listCameras(selected=camera.value){
+  if(!navigator.mediaDevices?.enumerateDevices)return;
+  const devices=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');
+  camera.replaceChildren(new Option('Kamera default',''));
+  devices.forEach((d,i)=>{if(d.deviceId)camera.add(new Option(d.label||`Kamera ${i+1}`,d.deviceId))});
+  if(Array.from(camera.options).some(o=>o.value===selected))camera.value=selected;
+}
+async function refreshCameras(){
+  if(active()||busy)return;
+  busy=true;render();let temporary=null;
+  try{
+    if(!navigator.mediaDevices?.getUserMedia)throw new Error('Gunakan HTTPS atau localhost.');
+    if(!stream)temporary=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+    await listCameras(stream?.getVideoTracks()[0]?.getSettings().deviceId||camera.value);
+    status.textContent=ready?'Kamera siap.':'Pilih kamera, lalu tekan Aktifkan kamera.';
+  }catch(e){status.textContent='Gagal mencari kamera: '+e.message}
+  finally{temporary?.getTracks().forEach(t=>t.stop());busy=false;render()}
+}
+$('refresh').addEventListener('click',refreshCameras);
+navigator.mediaDevices?.addEventListener('devicechange',()=>{if(!active()&&!busy)listCameras().catch(console.warn)});
+listCameras().catch(console.warn);
+async function openCamera(){if(active()||busy)return;busy=true;stopCamera();clearPhoto();render();status.textContent='Mengaktifkan kamera…';try{if(!navigator.mediaDevices?.getUserMedia)throw new Error('Akses kamera memerlukan HTTPS atau localhost.');const s=await navigator.mediaDevices.getUserMedia({audio:false,video:{...(camera.value?{deviceId:{exact:camera.value}}:{}),width:{ideal:1920},height:{ideal:1080}}});stream=s;video.srcObject=s;await video.play();if(!video.videoWidth)await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(new Error('Kamera belum menghasilkan gambar.')),5000);video.addEventListener('loadeddata',()=>{clearTimeout(timeout);resolve()},{once:true})});if(!video.videoWidth)throw new Error('Gambar kamera tidak tersedia.');ready=true;s.getVideoTracks().forEach(t=>t.addEventListener('ended',()=>{if(stream===s){ready=false;status.textContent='Kamera terputus. Aktifkan kembali setelah STOP.';render()}}));await listCameras(s.getVideoTracks()[0].getSettings().deviceId);status.textContent='Kamera siap.'}catch(e){stopCamera();status.textContent='Kamera gagal: '+e.message+' Pilih kamera yang tersedia dan coba lagi.'}finally{busy=false;render()}}
+enable.addEventListener('click',openCamera);camera.addEventListener('change',()=>{stopCamera();clearPhoto();status.textContent='Aktifkan kamera yang dipilih.';render()});
+function capturePhoto(){const time=fmt(remain),now=new Date();if(!ready||video.readyState<2||!video.videoWidth){status.textContent='Foto gagal: kamera tidak siap.';return}clearPhoto();const id=shotId;try{const c=document.createElement('canvas');c.width=video.videoWidth;c.height=video.videoHeight;const g=c.getContext('2d');g.drawImage(video,0,0,c.width,c.height);const size=Math.max(16,Math.round(c.width/36));g.font=`bold ${size}px monospace`;g.fillStyle='rgba(0,0,0,.75)';g.fillRect(0,c.height-size*3,c.width,size*3);g.fillStyle='white';g.fillText('Sisa waktu: '+time,size/2,c.height-size*1.7);g.font=`${size*.75}px monospace`;g.fillText(now.toLocaleString('id-ID'),size/2,c.height-size*.5);c.toBlob(blob=>{if(id!==shotId)return;if(!blob){status.textContent='Foto gagal disimpan.';return}photoURL=URL.createObjectURL(blob);photo.src=photoURL;photo.hidden=false;save.href=photoURL;save.download='timer_'+now.toISOString().replace(/[:.]/g,'-')+'.jpg';save.hidden=false;status.textContent='Foto diambil — sisa waktu '+time},'image/jpeg',.95)}catch(e){status.textContent='Foto gagal: '+e.message}}
+function audio(){try{if(!ctx)ctx=new(window.AudioContext||window.webkitAudioContext)();if(ctx.state==='suspended')ctx.resume().catch(console.warn)}catch(e){console.warn(e)}}
+function beep(t0){[0,.18,.36].forEach(d=>{const o=ctx.createOscillator(),g=ctx.createGain();o.type='square';o.frequency.value=1760;g.gain.setValueAtTime(0,t0+d);g.gain.linearRampToValueAtTime(.25,t0+d+.01);g.gain.setValueAtTime(.25,t0+d+.12);g.gain.linearRampToValueAtTime(0,t0+d+.14);o.connect(g).connect(ctx.destination);o.start(t0+d);o.stop(t0+d+.15)})}
+function stopAlarm(){clearInterval(alarmTimer);alarmTimer=0}
+function startAlarm(){stopAlarm();const go=()=>{if(ctx)beep(ctx.currentTime+.02)};go();alarmTimer=setInterval(go,1000)}
+function finish(){cancelAnimationFrame(raf);state='ringing';render();startAlarm();capturePhoto()}
+function tick(){if(state!=='running')return;remain=Math.max(0,endAt-performance.now());if(remain<=0){finish();return}read.textContent=fmt(remain);raf=requestAnimationFrame(tick)}
+function start(){if(active()||!ready||busy)return;audio();clearPhoto();status.textContent='Timer berjalan — kamera siap.';if(remain<=0)remain=total;endAt=performance.now()+remain;state='running';render();requestWakeLock();cancelAnimationFrame(raf);tick()}
+function stop(){if(state==='running'){remain=Math.max(0,endAt-performance.now());finish()}else if(state==='ringing'){stopAlarm();if(remain>0)state='paused';else{state='idle';remain=total}render();releaseWakeLock()}}
+function choose(m){if(active())return;presets.querySelectorAll('[data-m]').forEach(x=>x.classList.toggle('on',+x.dataset.m===m));total=m*60000;reset()}
+function reset(){if(active())return;cancelAnimationFrame(raf);remain=total;state='idle';clearPhoto();status.textContent=ready?'Kamera siap.':'Aktifkan kamera sebelum START.';render()}
+presets.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.id==='bReset')reset();else choose(+b.dataset.m)});
+bStart.addEventListener('click',start);bStop.addEventListener('click',stop);
+const isStart=e=>e.code==='Space'||e.key===' '||e.key==='AudioVolumeDown'||e.code==='AudioVolumeDown';const isStop=e=>e.key==='Enter'||e.code==='Enter'||e.code==='NumpadEnter'||e.key==='AudioVolumeUp'||e.code==='AudioVolumeUp';
+document.addEventListener('keydown',e=>{if(e.target.closest?.('select,input,textarea,a')||(!active()&&(e.target===enable||e.target===$('refresh'))))return;if(isStart(e)){e.preventDefault();if(!e.repeat)start()}else if(isStop(e)){e.preventDefault();if(!e.repeat)stop()}else if(e.key.toLowerCase()==='r'){e.preventDefault();reset()}else if(['2','3','5'].includes(e.key)){e.preventDefault();choose(+e.key)}},true);
+window.addEventListener('pagehide',()=>{stopCamera();stopAlarm();cancelAnimationFrame(raf);releaseWakeLock();state='idle';render()});
+render();
+}
+</script>
+</body>
+</html>
